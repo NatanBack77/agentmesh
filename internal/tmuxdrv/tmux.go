@@ -1,8 +1,10 @@
-// Package tmuxdrv drives tmux as the terminal backend for agentmesh: every
-// agent lives in its own tmux session, so terminal rendering, resizing,
+// tmux.go — the tmux implementation of the terminal backend (Linux/macOS).
+//
+// Every agent lives in its own tmux session, so terminal rendering, resizing,
 // scrollback and attaching are all handled by tmux itself — mature, correct,
-// and already installed on almost every Linux box — instead of agentmesh
-// reimplementing a PTY manager and its own attach protocol.
+// and already installed on almost every Unix box — instead of agentmesh
+// reimplementing a PTY manager and its own attach protocol. The exported
+// entry points live in backend.go, which picks tmux or the pipe backend.
 package tmuxdrv
 
 import (
@@ -12,8 +14,8 @@ import (
 	"strings"
 )
 
-// Available checks that the tmux binary exists in PATH.
-func Available() error {
+// tmuxAvailable checks that the tmux binary exists in PATH.
+func tmuxAvailable() error {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return errors.New("tmux não encontrado no PATH — instale com o gerenciador de pacotes do seu sistema (ex: sudo apt install tmux / sudo dnf install tmux / brew install tmux)")
 	}
@@ -34,7 +36,7 @@ func run(args ...string) (string, error) {
 // every Unix system) instead of a shell string, so argv stays an argv —
 // no quoting hazard even when an arg has spaces or quotes in it (e.g.
 // claude's --append-system-prompt "long text with spaces").
-func NewSession(sessionName, cwd, command string, args []string, env []string) error {
+func tmuxNewSession(sessionName, cwd, command string, args []string, env []string) error {
 	inner := append([]string{"env"}, env...)
 	inner = append(inner, command)
 	inner = append(inner, args...)
@@ -49,13 +51,13 @@ func NewSession(sessionName, cwd, command string, args []string, env []string) e
 }
 
 // HasSession reports whether a tmux session with that name currently exists.
-func HasSession(sessionName string) bool {
+func tmuxHasSession(sessionName string) bool {
 	return exec.Command("tmux", "has-session", "-t", sessionName).Run() == nil
 }
 
 // KillSession terminates a session (and the process tree in it). Not
 // finding the session is not an error — it's already gone.
-func KillSession(sessionName string) error {
+func tmuxKillSession(sessionName string) error {
 	out, err := run("kill-session", "-t", sessionName)
 	if err != nil && strings.Contains(out, "session not found") {
 		return nil
@@ -67,7 +69,7 @@ func KillSession(sessionName string) error {
 // Because tmux does the full terminal emulation internally, this is
 // clean, correctly wrapped text exactly as a human would see it — not raw
 // ANSI bytes that need to be stripped and re-guessed at.
-func CapturePane(sessionName string) (string, error) {
+func tmuxCapturePane(sessionName string) (string, error) {
 	out, err := exec.Command("tmux", "capture-pane", "-p", "-t", sessionName).Output()
 	if err != nil {
 		return "", fmt.Errorf("tmux capture-pane -t %s: %w", sessionName, err)
@@ -77,14 +79,14 @@ func CapturePane(sessionName string) (string, error) {
 
 // SendLiteral types text into the session verbatim (no key-name
 // interpretation) — this is how a message body gets delivered.
-func SendLiteral(sessionName, text string) error {
+func tmuxSendLiteral(sessionName, text string) error {
 	_, err := run("send-keys", "-t", sessionName, "-l", "--", text)
 	return err
 }
 
 // SendKey sends one named key (Enter, C-c, Escape, Up, ...) — this is how
 // a confirm/submit keystroke, or a boot-screen dismissal, gets delivered.
-func SendKey(sessionName, key string) error {
+func tmuxSendKey(sessionName, key string) error {
 	_, err := run("send-keys", "-t", sessionName, key)
 	return err
 }
@@ -95,7 +97,7 @@ func SendKey(sessionName, key string) error {
 // own schedule, so no extra process or polling loop is needed on
 // agentmesh's side. Best-effort: a session someone customized by hand
 // isn't worth failing the spawn over.
-func SetStatusBar(sessionName string) error {
+func tmuxSetStatusBar(sessionName string) error {
 	if _, err := run("set-option", "-t", sessionName, "status-interval", "20"); err != nil {
 		return err
 	}
@@ -112,7 +114,7 @@ func SetStatusBar(sessionName string) error {
 // repeating the same $ figures in miniature underneath it is just
 // clutter, not a second source of information. Best-effort like
 // SetStatusBar: a spawn/create shouldn't fail over a cosmetic option.
-func HideStatusBar(sessionName string) error {
+func tmuxHideStatusBar(sessionName string) error {
 	_, err := run("set-option", "-t", sessionName, "status", "off")
 	return err
 }

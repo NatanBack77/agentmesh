@@ -25,6 +25,34 @@ seta" como no Openfield: é uma malha (mesh) plana.
 **Requer `tmux` instalado** (`sudo apt install tmux` / `dnf` / `brew`) —
 único pré-requisito de sistema além do binário do `agentmesh`.
 
+## Windows (sem tmux e sem pseudo-terminal)
+
+No Windows o agentmesh não usa tmux nem ConPTY. Ele faz o que o OpenBot faz com
+o Claude: roda o agente **headless, por pipes** (`stdin`/`stdout`), com
+`claude -p --input-format stream-json --output-format stream-json --verbose`.
+Cada mensagem vira uma linha JSON no `stdin`; o fim do turno é o evento
+`result` no `stdout` — detecção exata, sem regex sobre a tela. Encerrar um
+agente derruba a árvore inteira com `taskkill /T /F`.
+
+```powershell
+go build -o agentmesh.exe ./cmd/agentmesh
+agentmesh spawn coder claude      # o motor sobe sozinho, em background
+agentmesh attach coder            # no próprio terminal: texto + Enter = mensagem
+agentmesh send coder "olhe o PR"
+```
+
+- `attach`/`watch` acompanham a transcrição pelo terminal (cmd, PowerShell ou
+  Windows Terminal). Dentro do `attach`: `/interrupt` interrompe o turno,
+  `/detach` (ou Ctrl+C) sai.
+- Requer o Claude Code já logado (ou `ANTHROPIC_API_KEY`). Instalação nativa
+  (`claude.exe`) ou via npm; o shim `claude.cmd` do npm é resolvido para o
+  `cli.js` real, igual ao OpenBot, para não passar pelo `cmd.exe`.
+- Só o Claude tem integração completa. Outros comandos (shell, codex...) rodam
+  "crus" por pipes: programa que exige TTY de verdade não funciona assim, e o
+  fim do turno deles é inferido pela tela. `usage --tmux` vira `usage --watch`.
+- `AGENTMESH_BACKEND=pipe` testa esse backend no Linux/macOS;
+  `AGENTMESH_BACKEND=tmux` força o tmux.
+
 ## Instalar numa máquina nova
 
 Pré-requisitos: [Go](https://go.dev/dl/) 1.21+ (`go version` pra conferir)

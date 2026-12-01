@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/NatanBack77/agentmesh/internal/tmuxdrv"
@@ -34,6 +35,7 @@ func (e *Engine) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /agents/{id}/key", e.handleSendKey)
 	mux.HandleFunc("GET /agents/{id}/screen", e.handleScreen)
 	mux.HandleFunc("GET /agents/{id}/screen/events", e.handleScreenEvents)
+	mux.HandleFunc("GET /agents/{id}/output", e.handleOutput)
 }
 
 type agentView struct {
@@ -255,6 +257,33 @@ func (e *Engine) handleScreen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"text": text})
+}
+
+// handleOutput serves the agent's transcript from byte offset ?since= on
+// (negative or absent = the recent tail). It is what `agentmesh attach`
+// follows when there is no tmux to attach to (pipe backend, e.g. Windows).
+func (e *Engine) handleOutput(w http.ResponseWriter, r *http.Request) {
+	if !tmuxdrv.UsesPipes() {
+		writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "output só existe no backend de pipes; com tmux use `agentmesh attach`"})
+		return
+	}
+	ps, err := e.primitives.resolveTarget(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	since := -1
+	if v := r.URL.Query().Get("since"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			since = n
+		}
+	}
+	text, next, busy, alive, err := tmuxdrv.Output(ps.TerminalID, since)
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"text": text, "next": next, "busy": busy, "alive": alive})
 }
 
 // writePeersFile drops a plain-text peer list into every registered agent's

@@ -1,9 +1,11 @@
 // Command agentmesh runs a small local engine that lets several agent CLIs
 // (claude, codex, gemini, opencode, or plain shells) run side by side and
 // talk to each other — send messages, hand off tasks, run commands — right
-// from your terminal. Every agent lives in its own tmux session: tmux does
-// the actual terminal rendering/sizing/attaching, agentmesh only does the
-// orchestration on top of it.
+// from your terminal. On Linux/macOS every agent lives in its own tmux
+// session: tmux does the actual terminal rendering/sizing/attaching,
+// agentmesh only does the orchestration on top of it. On Windows there is no
+// tmux and no pseudo-terminal: agents run headless over stdin/stdout pipes
+// (see internal/pipedrv), the same way OpenBot runs Claude.
 //
 // Typical use:
 //
@@ -136,7 +138,9 @@ func usage() {
   agentmesh allowlist add DIR                    permite spawns com --cwd dentro de DIR (e subpastas)
   agentmesh allowlist rm DIR                     remove DIR da allowlist
 
-Requer tmux instalado. Variáveis de ambiente: AGENTMESH_URL (default
+Requer tmux instalado (Linux/macOS). No Windows não precisa de tmux nem de PTY: os agentes
+rodam por pipes (claude em modo headless stream-json). AGENTMESH_BACKEND=tmux|pipe força um dos dois.
+Variáveis de ambiente: AGENTMESH_URL (default
 http://127.0.0.1:8990), AGENTMESH_TERMINAL_ID (identidade do agente que
 está chamando, herdada automaticamente em processos que o próprio
 agentmesh spawnou), AGENTMESH_ALLOWED_DIRS (diretórios permitidos p/ spawn,
@@ -494,6 +498,9 @@ func cmdAttachOrWatch(args []string, readOnly bool) error {
 		return err
 	}
 	name := args[0]
+	if tmuxdrv.UsesPipes() {
+		return attachPipe(name, readOnly)
+	}
 	var v agentView
 	if err := apiRequest("GET", "/agents/"+name, nil, &v); err != nil {
 		return err
@@ -534,7 +541,7 @@ func ensureServer() error {
 	cmd := exec.Command(exe, "serve", "--port", port)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -783,6 +790,10 @@ func cmdUsage(args []string) error {
 	// browser tab, not a one-shot printout: a session you can attach to
 	// from any terminal, that keeps refreshing itself even after you
 	// detach (Ctrl+B D), same as any agentmesh-spawned agent.
+	if useTmux && tmuxdrv.UsesPipes() {
+		// No tmux here: the live receipt just runs in this terminal.
+		useTmux, watch = false, true
+	}
 	if useTmux {
 		return cmdUsageTmux(days, interval)
 	}

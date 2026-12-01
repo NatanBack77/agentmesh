@@ -222,6 +222,15 @@ func (m *OutputMonitor) tick() {
 }
 
 func (m *OutputMonitor) detectStatus(text string) Status {
+	// Pipe backend + Claude: the agent's own event stream says exactly
+	// whether a turn is running, so no regex over the screen is needed
+	// (and no dialog can ever block it — headless mode has none).
+	if busy, native := tmuxdrv.TurnState(m.sessionName); native {
+		if busy {
+			return StatusProcessing
+		}
+		return StatusIdle
+	}
 	if m.patterns.dialog != nil && m.patterns.dialog.MatchString(text) {
 		return StatusUnknown
 	}
